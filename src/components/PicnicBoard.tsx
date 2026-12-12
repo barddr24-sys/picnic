@@ -2,13 +2,16 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
+  ArrowRight,
   Check,
   CheckCircle2,
+  ChevronRight,
   Copy,
-  Database,
   Download,
   Loader2,
   Minus,
+  MoreHorizontal,
   Plus,
   Printer,
   RefreshCw,
@@ -19,7 +22,6 @@ import {
   Users,
   Wallet,
   X,
-  AlertTriangle,
 } from "lucide-react";
 import {
   buildZaloSummaryText,
@@ -45,6 +47,18 @@ interface ToastState {
   variant: "success" | "error";
 }
 
+interface QuickEditDraft {
+  id: number;
+  sortOrder: number;
+  name: string;
+  quantity: string;
+  amountText: string;
+  buyer: string;
+  isPurchased: boolean;
+}
+
+const QUICK_QTY_CHIPS = ["500g", "1 kg", "2 kg", "1 gói", "1 thùng", "1 chai"] as const;
+
 export function PicnicBoard({ initialState }: PicnicBoardProps) {
   const [trip, setTrip] = useState<PicnicTrip>(initialState.trip);
   const [items, setItems] = useState<PicnicItem[]>(initialState.items);
@@ -61,6 +75,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
       setFilterMode(f);
     }
   }, []);
+
   const [showBuyerColumn, setShowBuyerColumn] = useState<boolean>(() =>
     initialState.items.some((item) => item.buyer.trim().length > 0)
   );
@@ -71,6 +86,8 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
   const [isAddingRow, setIsAddingRow] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [deletingIds, setDeletingIds] = useState<Set<number>>(new Set());
+  const [pendingDeleteItem, setPendingDeleteItem] = useState<PicnicItem | null>(null);
+  const [quickEditDraft, setQuickEditDraft] = useState<QuickEditDraft | null>(null);
 
   // Focused amount input map so user can type freely (e.g. "150k") before formatting on blur
   const [editingAmountMap, setEditingAmountMap] = useState<Record<number, string>>({});
@@ -84,6 +101,9 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
   // Native <dialog> refs
   const resetDialogRef = useRef<HTMLDialogElement | null>(null);
   const shareDialogRef = useRef<HTMLDialogElement | null>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
+  const mobileToolsDialogRef = useRef<HTMLDialogElement | null>(null);
+  const quickEditDialogRef = useRef<HTMLDialogElement | null>(null);
 
   // Debounce timers per item id
   const patchTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
@@ -150,9 +170,12 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
 
   const showToast = useCallback(
     (message: string, variant: "success" | "error" = "success") => {
-      // Do not surface toast behind an open modal dialog
       const anyModalOpen = Boolean(
-        resetDialogRef.current?.open || shareDialogRef.current?.open
+        resetDialogRef.current?.open ||
+          shareDialogRef.current?.open ||
+          deleteDialogRef.current?.open ||
+          mobileToolsDialogRef.current?.open ||
+          quickEditDialogRef.current?.open
       );
       if (anyModalOpen) return;
 
@@ -186,12 +209,11 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
         clearTimeout(toastTimerRef.current);
       }
       toastTimerRef.current = setTimeout(() => {
-        // Pause auto-dismiss if keyboard focus is inside the toast
         if (toastRef.current && toastRef.current.contains(document.activeElement)) {
           return;
         }
         hideToast();
-      }, 3600);
+      }, 3400);
     },
     [hideToast]
   );
@@ -201,9 +223,13 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
     if (typeof window === "undefined" || "closedBy" in HTMLDialogElement.prototype) {
       return;
     }
-    const dialogs = [resetDialogRef.current, shareDialogRef.current].filter(
-      (d): d is HTMLDialogElement => d !== null
-    );
+    const dialogs = [
+      resetDialogRef.current,
+      shareDialogRef.current,
+      deleteDialogRef.current,
+      mobileToolsDialogRef.current,
+      quickEditDialogRef.current,
+    ].filter((d): d is HTMLDialogElement => d !== null);
     const cleanups: Array<() => void> = [];
 
     const isOutside = (e: PointerEvent, dialog: HTMLDialogElement) => {
@@ -239,7 +265,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
     };
   }, []);
 
-  // Reload fresh state from SQLite
+  // Reload fresh state from MongoDB
   const reloadFromServer = useCallback(async () => {
     try {
       setSyncStatus("saving");
@@ -265,60 +291,62 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
     }
   }, []);
 
-  // Flush pending PATCH for an item to SQLite
-  const flushItemPatch = useCallback(async (id: number) => {
-    const existingTimer = patchTimersRef.current.get(id);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      patchTimersRef.current.delete(id);
-    }
-
-    const patch = pendingPatchesRef.current.get(id);
-    if (!patch || Object.keys(patch).length === 0) return;
-    pendingPatchesRef.current.delete(id);
-
-    activeSavesCountRef.current += 1;
-    setSyncStatus("saving");
-    setSyncError(null);
-
-    try {
-      const res = await fetch(`/api/picnic/items/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message || "Không thể lưu thay đổi vào MongoDB.");
+  // Flush pending PATCH for an item to MongoDB
+  const flushItemPatch = useCallback(
+    async (id: number) => {
+      const existingTimer = patchTimersRef.current.get(id);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        patchTimersRef.current.delete(id);
       }
 
-      const data: { item: PicnicItem; state: PicnicStateResponse } = await res.json();
-      setItems((prev) =>
-        prev.map((row) =>
-          row.id === id
-            ? {
-              ...data.item,
-              // Preserve any newer un-flushed edits made while request was in flight
-              ...(pendingPatchesRef.current.get(id) ?? {}),
-            }
-            : row
-        )
-      );
+      const patch = pendingPatchesRef.current.get(id);
+      if (!patch || Object.keys(patch).length === 0) return;
+      pendingPatchesRef.current.delete(id);
 
-      activeSavesCountRef.current = Math.max(0, activeSavesCountRef.current - 1);
-      if (activeSavesCountRef.current === 0) {
-        setSyncStatus("saved");
+      activeSavesCountRef.current += 1;
+      setSyncStatus("saving");
+      setSyncError(null);
+
+      try {
+        const res = await fetch(`/api/picnic/items/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.message || "Không thể lưu thay đổi vào MongoDB.");
+        }
+
+        const data: { item: PicnicItem; state: PicnicStateResponse } = await res.json();
+        setItems((prev) =>
+          prev.map((row) =>
+            row.id === id
+              ? {
+                  ...data.item,
+                  ...(pendingPatchesRef.current.get(id) ?? {}),
+                }
+              : row
+          )
+        );
+
+        activeSavesCountRef.current = Math.max(0, activeSavesCountRef.current - 1);
+        if (activeSavesCountRef.current === 0) {
+          setSyncStatus("saved");
+        }
+      } catch (err) {
+        activeSavesCountRef.current = Math.max(0, activeSavesCountRef.current - 1);
+        const msg =
+          err instanceof Error ? err.message : "Lỗi lưu dữ liệu vào MongoDB.";
+        setSyncStatus("error");
+        setSyncError(msg);
+        showToast(msg, "error");
       }
-    } catch (err) {
-      activeSavesCountRef.current = Math.max(0, activeSavesCountRef.current - 1);
-      const msg =
-        err instanceof Error ? err.message : "Lỗi lưu dữ liệu vào MongoDB.";
-      setSyncStatus("error");
-      setSyncError(msg);
-      showToast(msg, "error");
-    }
-  }, [showToast]);
+    },
+    [showToast]
+  );
 
   // Queue an item field update with optional debounce
   const scheduleItemPatch = useCallback(
@@ -349,7 +377,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
     [flushItemPatch]
   );
 
-  // Update memberCount in SQLite
+  // Update memberCount in MongoDB
   const updateMemberCount = useCallback(
     (nextCount: number) => {
       const clamped = Math.max(1, Math.min(200, Math.round(nextCount)));
@@ -385,7 +413,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
     [showToast]
   );
 
-  // Add a brand-new row to SQLite
+  // Add a brand-new row to MongoDB
   const handleAddRow = useCallback(async () => {
     if (isAddingRow) return;
     setIsAddingRow(true);
@@ -417,6 +445,22 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
       showToast(`Đã thêm dòng mới #${data.item.sortOrder} vào MongoDB.`);
 
       requestAnimationFrame(() => {
+        if (window.innerWidth < 640) {
+          setQuickEditDraft({
+            id: data.item.id,
+            sortOrder: data.item.sortOrder,
+            name: data.item.name,
+            quantity: data.item.quantity,
+            amountText: formatVndPlain(data.item.amount),
+            buyer: data.item.buyer,
+            isPurchased: data.item.isPurchased,
+          });
+          quickEditDialogRef.current?.showModal();
+          requestAnimationFrame(() => {
+            document.getElementById("quick-edit-name")?.focus();
+          });
+          return;
+        }
         const input = document.getElementById(`item-name-${data.item.id}`);
         if (input instanceof HTMLInputElement) {
           input.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -433,8 +477,8 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
     }
   }, [isAddingRow, showToast]);
 
-  // Delete a row from SQLite
-  const handleDeleteRow = useCallback(
+  // Execute row deletion in MongoDB
+  const executeDeleteRow = useCallback(
     async (item: PicnicItem) => {
       if (deletingIds.has(item.id)) return;
       setDeletingIds((prev) => new Set(prev).add(item.id));
@@ -452,6 +496,8 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
         setTrip(data.trip);
         setItems(data.items);
         setSyncStatus("saved");
+        deleteDialogRef.current?.close();
+        setPendingDeleteItem(null);
         showToast(
           item.name.trim()
             ? `Đã xóa "${item.name.trim()}" khỏi danh sách.`
@@ -461,6 +507,8 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
         const msg = err instanceof Error ? err.message : "Lỗi xóa dòng.";
         setSyncStatus("error");
         setSyncError(msg);
+        deleteDialogRef.current?.close();
+        setPendingDeleteItem(null);
         showToast(msg, "error");
       } finally {
         setDeletingIds((prev) => {
@@ -471,6 +519,28 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
       }
     },
     [deletingIds, showToast]
+  );
+
+  // Safe delete request: instant for blank rows, confirmation modal for non-empty items
+  const requestDeleteRow = useCallback(
+    (item: PicnicItem) => {
+      const hasData =
+        item.name.trim().length > 0 ||
+        item.quantity.trim().length > 0 ||
+        item.amount > 0 ||
+        item.buyer.trim().length > 0;
+
+      if (!hasData) {
+        void executeDeleteRow(item);
+        return;
+      }
+
+      setPendingDeleteItem(item);
+      requestAnimationFrame(() => {
+        deleteDialogRef.current?.showModal();
+      });
+    },
+    [executeDeleteRow]
   );
 
   // Confirm reset to original 40 rows from File_picnic.pdf
@@ -512,7 +582,10 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
       shareDialogRef.current?.close();
       showToast("Đã sao chép danh sách! Dán ngay vào nhóm Zalo nhé.");
     } catch {
-      showToast("Trình duyệt không hỗ trợ copy tự động — hãy bôi đen và copy thủ công.", "error");
+      showToast(
+        "Trình duyệt không hỗ trợ copy tự động — hãy bôi đen và copy thủ công.",
+        "error"
+      );
     }
   }, [zaloSummaryText, showToast]);
 
@@ -546,6 +619,64 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
     [items]
   );
 
+  const openQuickEdit = useCallback((item: PicnicItem, focusField: "name" | "qty" = "qty") => {
+    setQuickEditDraft({
+      id: item.id,
+      sortOrder: item.sortOrder,
+      name: item.name,
+      quantity: item.quantity,
+      amountText: formatVndPlain(item.amount),
+      buyer: item.buyer,
+      isPurchased: item.isPurchased,
+    });
+    requestAnimationFrame(() => {
+      const dialog = quickEditDialogRef.current;
+      if (dialog && !dialog.open) {
+        dialog.showModal();
+      }
+      requestAnimationFrame(() => {
+        const targetId =
+          focusField === "name" || !item.name.trim()
+            ? "quick-edit-name"
+            : "quick-edit-qty";
+        const el = document.getElementById(targetId);
+        if (el instanceof HTMLInputElement) {
+          el.focus();
+        }
+      });
+    });
+  }, []);
+
+  const saveQuickEdit = useCallback(
+    (advanceToNext: boolean) => {
+      if (!quickEditDraft) return;
+      const parsedAmount = parseVndInput(quickEditDraft.amountText);
+      const patch: Partial<PicnicItem> = {
+        name: quickEditDraft.name,
+        quantity: quickEditDraft.quantity,
+        amount: parsedAmount,
+        buyer: quickEditDraft.buyer,
+        isPurchased: quickEditDraft.isPurchased,
+      };
+      if (quickEditDraft.buyer.trim() && !showBuyerColumn) {
+        setShowBuyerColumn(true);
+      }
+      scheduleItemPatch(quickEditDraft.id, patch, true);
+
+      if (advanceToNext) {
+        const currentIdx = filteredItems.findIndex((i) => i.id === quickEditDraft.id);
+        const nextItem = currentIdx >= 0 ? filteredItems[currentIdx + 1] : undefined;
+        if (nextItem) {
+          openQuickEdit(nextItem, nextItem.name.trim() ? "qty" : "name");
+          return;
+        }
+      }
+      quickEditDialogRef.current?.close();
+      setQuickEditDraft(null);
+    },
+    [quickEditDraft, showBuyerColumn, scheduleItemPatch, filteredItems, openQuickEdit]
+  );
+
   const handleJumpToBlank = useCallback(() => {
     if (!firstBlankRow) {
       void handleAddRow();
@@ -553,6 +684,10 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
     }
     setFilterMode("all");
     setSearchQuery("");
+    if (typeof window !== "undefined" && window.innerWidth < 640) {
+      openQuickEdit(firstBlankRow, "name");
+      return;
+    }
     requestAnimationFrame(() => {
       const el = document.getElementById(`item-name-${firstBlankRow.id}`);
       if (el instanceof HTMLInputElement) {
@@ -560,7 +695,18 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
         el.focus();
       }
     });
-  }, [firstBlankRow, handleAddRow]);
+  }, [firstBlankRow, handleAddRow, openQuickEdit]);
+
+  const quickEditHasNext = useMemo(() => {
+    if (!quickEditDraft) return false;
+    const idx = filteredItems.findIndex((i) => i.id === quickEditDraft.id);
+    return idx >= 0 && idx < filteredItems.length - 1;
+  }, [quickEditDraft, filteredItems]);
+
+  const quickEditPreviewAmount = useMemo(
+    () => (quickEditDraft ? parseVndInput(quickEditDraft.amountText) : 0),
+    [quickEditDraft]
+  );
 
   const progressPercent =
     summary.namedCount > 0
@@ -568,7 +714,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
       : 0;
 
   return (
-    <div className="min-h-dvh px-2 py-4 sm:px-5 sm:py-7">
+    <div className="min-h-dvh px-2 pt-[max(0.65rem,env(safe-area-inset-top))] pb-24 sm:px-5 sm:py-7">
       <main className="mx-auto max-w-[980px]">
         <article className="picnic-sheet">
           {/* HERO BANNER — Exact illustrated header from File_picnic.pdf Page 1 */}
@@ -586,10 +732,10 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
           {/* LIVE STATUS & SUMMARY DASHBOARD */}
           <section
             aria-label="Tổng quan tiếp tế và chi phí"
-            className="border-b-2 border-[#e6be5c] bg-gradient-to-b from-[#fffbe6] to-[#fff9d6] px-4 py-4 sm:px-6"
+            className="border-b-2 border-[#e6be5c] bg-gradient-to-b from-[#fffbe6] to-[#fff9d6] px-3 py-3 sm:px-6 sm:py-4"
           >
             {/* Top sync indicator bar */}
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold sm:mb-3">
               <div className="flex items-center gap-2 text-[#784b22]">
                 {syncStatus === "saving" && (
                   <span className="inline-flex items-center gap-1 text-[#b45309]" role="status">
@@ -613,7 +759,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                 <button
                   type="button"
                   onClick={() => void reloadFromServer()}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#d59a24]/60 bg-white px-2.5 py-1 text-xs font-bold text-[#5d3310] transition hover:bg-[#fff3b0]"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-[#d59a24]/60 bg-white px-2.5 py-1 text-xs font-bold text-[#5d3310] transition hover:bg-[#fff3b0]"
                   title="Tải lại dữ liệu mới nhất từ MongoDB"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -625,7 +771,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
             {syncError && (
               <div
                 role="alert"
-                className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-red-400 bg-red-50 px-3.5 py-2.5 text-sm font-semibold text-red-800"
+                className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-red-400 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 sm:px-3.5 sm:py-2.5 sm:text-sm"
               >
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -634,31 +780,31 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                 <button
                   type="button"
                   onClick={() => void reloadFromServer()}
-                  className="rounded-lg bg-red-600 px-3 py-1 text-xs font-bold text-white hover:bg-red-700"
+                  className="min-h-[34px] rounded-lg bg-red-600 px-3 py-1 text-xs font-bold text-white hover:bg-red-700"
                 >
                   Thử tải lại
                 </button>
               </div>
             )}
 
-            {/* 3 KPI cards */}
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              {/* Card 1: Shopping Progress */}
-              <div className="rounded-2xl border-2 border-[#9ccc65] bg-white/95 p-3.5 shadow-xs">
+            {/* Compact 2-col + Progress Strip on Mobile, Spacious 3-col on Desktop */}
+            <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 md:gap-3">
+              {/* Card 1: Shopping Progress (Full width slim bar on mobile, normal card on md+) */}
+              <div className="col-span-2 rounded-2xl border-2 border-[#9ccc65] bg-white/95 p-3 shadow-xs md:col-span-1 md:p-3.5">
                 <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wide text-[#2e6b34]">
-                    Tiến độ mua sắm
-                  </span>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-xs font-bold uppercase tracking-wide text-[#2e6b34]">
+                      Tiến độ:
+                    </span>
+                    <span className="font-display text-lg font-extrabold text-[#1f6b2b] md:text-2xl">
+                      {summary.purchasedCount}
+                    </span>
+                    <span className="text-xs font-bold text-[#784b22] md:text-sm">
+                      / {summary.namedCount} món
+                    </span>
+                  </div>
                   <span className="rounded-full bg-[#e8f5e9] px-2 py-0.5 text-xs font-extrabold text-[#1f6b2b]">
                     {progressPercent}%
-                  </span>
-                </div>
-                <div className="mb-2 flex items-baseline gap-1.5">
-                  <span className="font-display text-2xl font-extrabold text-[#1f6b2b]">
-                    {summary.purchasedCount}
-                  </span>
-                  <span className="text-sm font-bold text-[#784b22]">
-                    / {summary.namedCount} món đã mua
                   </span>
                 </div>
                 <progress
@@ -667,7 +813,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                   max={Math.max(1, summary.namedCount)}
                   aria-label={`Tiến độ mua sắm: ${summary.purchasedCount} trên ${summary.namedCount} món`}
                 />
-                <p className="mt-1.5 text-xs font-medium text-[#784b22]">
+                <p className="mt-1 hidden text-xs font-medium text-[#784b22] md:block">
                   {summary.unpurchasedNamedCount === 0 && summary.namedCount > 0
                     ? "Tuyệt vời! Đã gom đủ toàn bộ lương thực!"
                     : `Còn ${summary.unpurchasedNamedCount} món chưa mua`}
@@ -675,47 +821,51 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
               </div>
 
               {/* Card 2: Total Money */}
-              <div className="rounded-2xl border-2 border-[#f4b93a] bg-white/95 p-3.5 shadow-xs">
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wide text-[#9a5508]">
-                    Tổng tiền tiếp tế
+              <div className="rounded-2xl border-2 border-[#f4b93a] bg-white/95 p-3 shadow-xs md:p-3.5">
+                <div className="mb-1 flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#9a5508] sm:text-xs">
+                    Tổng tiền
                   </span>
-                  <Wallet className="h-4 w-4 text-[#d97706]" aria-hidden="true" />
+                  <Wallet className="h-4 w-4 shrink-0 text-[#d97706]" aria-hidden="true" />
                 </div>
-                <div className="font-display text-2xl font-extrabold text-[#b91c1c] tabular-nums">
+                <div className="font-display text-lg font-extrabold text-[#b91c1c] tabular-nums sm:text-2xl">
                   {formatVnd(summary.totalAmount)}
                 </div>
-                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold">
+                <div className="mt-1.5 flex flex-col gap-0.5 text-[11px] font-semibold sm:mt-2 sm:flex-row sm:flex-wrap sm:gap-x-3 sm:text-xs">
                   <span className="text-[#1f6b2b]">
                     Đã chi: <strong>{formatVnd(summary.purchasedAmount)}</strong>
                   </span>
                   <span className="text-[#9a5508]">
-                    Chưa mua: <strong>{formatVnd(summary.remainingAmount)}</strong>
+                    Còn lại: <strong>{formatVnd(summary.remainingAmount)}</strong>
                   </span>
                 </div>
               </div>
 
               {/* Card 3: Split per person (Campuchia) */}
-              <div className="rounded-2xl border-2 border-[#64b5f6] bg-white/95 p-3.5 shadow-xs">
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wide text-[#1565c0]">
-                    Chia đều đầu người
+              <div className="rounded-2xl border-2 border-[#64b5f6] bg-white/95 p-3 shadow-xs md:p-3.5">
+                <div className="mb-1 flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#1565c0] sm:text-xs">
+                    Chia đều
                   </span>
-                  <Users className="h-4 w-4 text-[#1e88e5]" aria-hidden="true" />
+                  <Users className="h-4 w-4 shrink-0 text-[#1e88e5]" aria-hidden="true" />
                 </div>
-                <div className="font-display text-2xl font-extrabold text-[#0d47a1] tabular-nums">
+                <div className="font-display text-lg font-extrabold text-[#0d47a1] tabular-nums sm:text-2xl">
                   {formatVnd(summary.perPersonAmount)}
-                  <span className="ml-1 text-xs font-bold text-[#5c7ba6]">/ người</span>
+                  <span className="ml-0.5 text-[11px] font-bold text-[#5c7ba6] sm:text-xs">
+                    /ng
+                  </span>
                 </div>
-                <div className="mt-2 flex items-center gap-2">
-                  <span className="text-xs font-bold text-[#4c260a]">Số người:</span>
+                <div className="mt-1.5 flex items-center gap-1.5 sm:mt-2 sm:gap-2">
+                  <span className="hidden text-xs font-bold text-[#4c260a] sm:inline">
+                    Số người:
+                  </span>
                   <div className="no-print inline-flex items-center overflow-hidden rounded-lg border border-[#90caf9] bg-[#f0f7ff]">
                     <button
                       type="button"
                       onClick={() => updateMemberCount(trip.memberCount - 1)}
                       disabled={trip.memberCount <= 1}
                       aria-label="Giảm số người"
-                      className="flex h-8 w-8 items-center justify-center text-[#0d47a1] transition hover:bg-[#dbeafe] disabled:opacity-40"
+                      className="flex h-10 w-9 items-center justify-center text-[#0d47a1] transition hover:bg-[#dbeafe] disabled:opacity-40 sm:h-8 sm:w-8"
                     >
                       <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -730,17 +880,20 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                           updateMemberCount(Number.parseInt(digits, 10));
                         }
                       }}
-                      className="w-11 bg-white py-1 text-center text-sm font-extrabold text-[#0d47a1] focus:outline-none"
+                      className="w-10 bg-white py-1 text-center text-sm font-extrabold text-[#0d47a1] focus:outline-none sm:w-11"
                     />
                     <button
                       type="button"
                       onClick={() => updateMemberCount(trip.memberCount + 1)}
                       aria-label="Tăng số người"
-                      className="flex h-8 w-8 items-center justify-center text-[#0d47a1] transition hover:bg-[#dbeafe]"
+                      className="flex h-10 w-9 items-center justify-center text-[#0d47a1] transition hover:bg-[#dbeafe] sm:h-8 sm:w-8"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
+                  <span className="text-[11px] font-bold text-[#5c7ba6] sm:hidden">
+                    người
+                  </span>
                   <span className="hidden text-xs font-bold text-[#0d47a1] print:inline">
                     {trip.memberCount} người
                   </span>
@@ -752,11 +905,11 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
           {/* INTERACTIVE TOOLBAR (Hidden when printing) */}
           <section
             aria-label="Công cụ lọc và thao tác danh sách"
-            className="no-print border-b-2 border-[#e6be5c]/80 bg-[#fffef5] px-4 py-3.5 sm:px-6"
+            className="no-print border-b-2 border-[#e6be5c]/80 bg-[#fffef5] px-3 py-3 sm:px-6 sm:py-3.5"
           >
-            <div className="flex flex-col gap-3">
-              {/* Row 1: Search + Filter pills */}
-              <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-col gap-2.5 sm:gap-3">
+              {/* Row 1: Search + Filter pills (Single-row scrollable on mobile) */}
+              <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
                 <search className="relative flex-1 lg:max-w-xs">
                   <label htmlFor="picnic-search" className="visually-hidden">
                     Tìm kiếm mặt hàng trong danh sách picnic
@@ -778,18 +931,18 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                       type="button"
                       onClick={() => setSearchQuery("")}
                       aria-label="Xóa từ khóa tìm kiếm"
-                      className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-[#8a6c4b] hover:bg-[#fff3b0]"
+                      className="absolute top-1/2 right-2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full text-[#8a6c4b] hover:bg-[#fff3b0]"
                     >
                       <X className="h-4 w-4" aria-hidden="true" />
                     </button>
                   )}
                 </search>
 
-                {/* Filter buttons */}
+                {/* Filter buttons: single scrollable row on mobile, wrap on desktop */}
                 <div
                   role="group"
                   aria-label="Lọc theo trạng thái mua hàng"
-                  className="flex flex-wrap items-center gap-1.5"
+                  className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0"
                 >
                   {(
                     [
@@ -812,10 +965,11 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                         type="button"
                         aria-pressed={active}
                         onClick={() => setFilterMode(tab.id)}
-                        className={`min-h-[38px] rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition sm:text-sm ${active
+                        className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition sm:text-sm ${
+                          active
                             ? "border-[#1f6b2b] bg-[#2e8b3c] text-white shadow-xs"
                             : "border-[#e5bd5a] bg-white text-[#5d3310] hover:bg-[#fff6c2]"
-                          }`}
+                        }`}
                       >
                         {tab.label}
                       </button>
@@ -824,8 +978,41 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                 </div>
               </div>
 
-              {/* Row 2: Action buttons */}
-              <div className="flex flex-wrap items-center gap-2">
+              {/* Row 2 (Mobile): Clean 3-button action row (+ Thêm món, Gửi Zalo, Tiện ích) */}
+              <div className="flex items-center gap-2 sm:hidden">
+                <button
+                  type="button"
+                  onClick={handleJumpToBlank}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border-2 border-[#1f6b2b] bg-[#2e8b3c] px-3 py-2 text-sm font-bold text-white shadow-xs active:scale-[0.99]"
+                >
+                  <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {firstBlankRow ? `Điền mục #${firstBlankRow.sortOrder}` : "Thêm món"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => shareDialogRef.current?.showModal()}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border-2 border-[#0284c7] bg-[#e0f2fe] px-3.5 py-2 text-sm font-bold text-[#075985]"
+                >
+                  <Share2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Zalo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => mobileToolsDialogRef.current?.showModal()}
+                  aria-label="Mở menu tiện ích khác"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border-2 border-[#d59a24] bg-[#fff4b3] px-3 py-2 text-sm font-bold text-[#4c260a]"
+                >
+                  <MoreHorizontal className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span>Thêm</span>
+                </button>
+              </div>
+
+              {/* Row 2 (Desktop sm+): Full action bar */}
+              <div className="hidden flex-wrap items-center gap-2 sm:flex">
                 <button
                   type="button"
                   onClick={handleJumpToBlank}
@@ -857,16 +1044,19 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                   type="button"
                   aria-pressed={showBuyerColumn}
                   onClick={() => setShowBuyerColumn((v) => !v)}
-                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-sm font-bold transition ${showBuyerColumn
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-sm font-bold transition ${
+                    showBuyerColumn
                       ? "border-[#1565c0] bg-[#e3f2fd] text-[#0d47a1]"
                       : "border-[#d8c39e] bg-white text-[#5d3310] hover:bg-[#fff8d6]"
-                    }`}
+                  }`}
                 >
                   <Users className="h-4 w-4" aria-hidden="true" />
-                  <span>{showBuyerColumn ? "Ẩn cột Người mua" : "Phân công Người mua"}</span>
+                  <span>
+                    {showBuyerColumn ? "Ẩn cột Người mua" : "Phân công Người mua"}
+                  </span>
                 </button>
 
-                <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                <div className="ml-auto flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => shareDialogRef.current?.showModal()}
@@ -901,7 +1091,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                     title="Khôi phục danh sách gốc theo file PDF"
                   >
                     <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                    <span className="hidden sm:inline">Gốc PDF</span>
+                    <span>Gốc PDF</span>
                   </button>
                 </div>
               </div>
@@ -909,8 +1099,8 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
           </section>
 
           {/* MAIN CHECKLIST TABLE — Faithful to File_picnic.pdf Pages 1 & 2 */}
-          <section className="px-3 py-4 sm:px-6 sm:py-5">
-            <p className="no-print mb-2.5 text-xs font-medium text-[#784b22]">
+          <section className="px-2.5 py-3 sm:px-6 sm:py-5">
+            <p className="no-print mb-2.5 hidden text-xs font-medium text-[#784b22] sm:block">
               Mẹo nhập nhanh: Gõ trực tiếp vào từng ô (ví dụ cột Thành tiền có thể nhập{" "}
               <kbd className="rounded border border-[#d59a24]/60 bg-[#fff7cc] px-1.5 py-0.5 font-bold text-[#4c260a]">
                 150k
@@ -933,11 +1123,141 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
               ))}
             </datalist>
 
+            {/* MOBILE 1-ROW COMPACT CHECKLIST (Type 1: Scan 8-10 items/screen + Tap-to-Edit!) */}
+            <div className="no-print sm:hidden">
+              <div className="mobile-checklist">
+                <div className="flex items-center justify-between border-b-2 border-[#c99228] bg-gradient-to-b from-[#fff16a] to-[#ffe548] px-3 py-2">
+                  <span className="font-display text-sm font-extrabold text-[#4c260a]">
+                    Danh sách tiếp tế ({filteredItems.length})
+                  </span>
+                  <span className="text-[11px] font-bold text-[#784b22]">
+                    Chạm món để điền SL &amp; giá
+                  </span>
+                </div>
+
+                {filteredItems.length === 0 ? (
+                  <div className="px-4 py-10 text-center text-sm font-semibold text-[#784b22]">
+                    Không có mặt hàng nào khớp với bộ lọc hiện tại.
+                  </div>
+                ) : (
+                  <ul className="m-0 list-none p-0">
+                    {filteredItems.map((item) => {
+                      const isBlank = !item.name.trim();
+                      const hasMeta = Boolean(item.quantity.trim()) || item.amount > 0;
+
+                      return (
+                        <li
+                          key={item.id}
+                          className={`mobile-checklist-row ${
+                            item.isPurchased ? "is-purchased" : ""
+                          } ${isBlank ? "is-blank-row" : ""}`}
+                        >
+                          {/* 1-tap checkbox (44x44px hit target) */}
+                          <label className="picnic-check-wrap shrink-0">
+                            <input
+                              type="checkbox"
+                              checked={item.isPurchased}
+                              aria-label={`Đánh dấu đã mua ${item.name || `mục ${item.sortOrder}`}`}
+                              onChange={(e) =>
+                                scheduleItemPatch(
+                                  item.id,
+                                  { isPurchased: e.target.checked },
+                                  true
+                                )
+                              }
+                              className="picnic-checkbox"
+                            />
+                          </label>
+
+                          {/* Tap anywhere on item row to open Quick-Edit Bottom Sheet */}
+                          <button
+                            type="button"
+                            onClick={() => openQuickEdit(item, isBlank ? "name" : "qty")}
+                            className="flex min-h-[48px] min-w-0 flex-1 items-center justify-between gap-2 rounded-xl px-1.5 py-1.5 text-left active:bg-[#fff3b0]/70"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-baseline gap-1.5">
+                                <span className="shrink-0 text-xs font-extrabold text-[#8a6c4b] tabular-nums">
+                                  {item.sortOrder}.
+                                </span>
+                                <span
+                                  className={`truncate text-[15px] font-bold ${
+                                    isBlank
+                                      ? "font-medium italic text-[#b09370]"
+                                      : item.isPurchased
+                                        ? "text-[#2c5e34] line-through decoration-[#1f6b2b]/55"
+                                        : "text-[#4c260a]"
+                                  }`}
+                                >
+                                  {isBlank ? "Dòng trống — chạm để thêm" : item.name}
+                                </span>
+                              </div>
+                              {item.buyer.trim() && (
+                                <div className="mt-0.5 pl-4 text-[11px] font-bold text-[#1565c0]">
+                                  Người mua: {item.buyer.trim()}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {hasMeta ? (
+                                <div className="text-right leading-tight">
+                                  {item.amount > 0 && (
+                                    <div className="text-sm font-extrabold text-[#b91c1c] tabular-nums">
+                                      {formatVnd(item.amount)}
+                                    </div>
+                                  )}
+                                  {item.quantity.trim() && (
+                                    <div className="text-[11px] font-bold text-[#784b22]">
+                                      {item.quantity.trim()}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="rounded-lg border border-[#e5bd5a] bg-[#fff9d6] px-2 py-1 text-[11px] font-bold text-[#784b22]">
+                                  {isBlank ? "+ Điền" : "+ SL/giá"}
+                                </span>
+                              )}
+                              <ChevronRight
+                                className="h-4 w-4 shrink-0 text-[#b09370]"
+                                aria-hidden="true"
+                              />
+                            </div>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+
+                {/* Iconic Tổng tiền footer matching PDF Page 2 */}
+                <div
+                  id="tong-tien-mobile"
+                  className="flex items-center justify-between gap-2 border-t-2 border-[#c99228] bg-gradient-to-b from-[#fffbe2] to-[#fff4bf] px-4 py-3"
+                >
+                  <span className="font-display text-lg font-extrabold text-[#5b2808]">
+                    Tổng tiền
+                  </span>
+                  <div className="text-right">
+                    <div className="font-display text-xl font-extrabold text-[#b91c1c] tabular-nums">
+                      {formatVnd(summary.totalAmount)}
+                    </div>
+                    {trip.memberCount > 1 && summary.totalAmount > 0 && (
+                      <div className="text-[11px] font-bold text-[#784b22]">
+                        Chia {trip.memberCount} người ≈ {formatVnd(summary.perPersonAmount)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* DESKTOP & PRINT 5-COLUMN SPREADSHEET TABLE — Faithful to File_picnic.pdf */}
             <div
               tabIndex={0}
               role="region"
               aria-labelledby="picnic-table-caption"
-              className="picnic-table-region"
+              className="picnic-table-region print-table-only hidden sm:block"
             >
               <table className="picnic-table">
                 <caption id="picnic-table-caption" className="visually-hidden">
@@ -974,7 +1294,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
 
                 <tbody>
                   {filteredItems.length === 0 ? (
-                    <tr>
+                    <tr className="is-empty-state">
                       <td
                         colSpan={showBuyerColumn ? 7 : 6}
                         className="py-10 text-center text-sm font-semibold text-[#784b22]"
@@ -998,14 +1318,15 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                       return (
                         <tr
                           key={item.id}
-                          className={`${item.isPurchased ? "is-purchased" : ""} ${isBlank ? "is-blank-row" : ""
-                            }`}
+                          className={`${item.isPurchased ? "is-purchased" : ""} ${
+                            isBlank ? "is-blank-row" : ""
+                          }`}
                         >
                           <th scope="row" className="cell-stt">
                             {item.sortOrder}
                           </th>
 
-                          <td data-label="Tên mặt hàng">
+                          <td data-label="Tên mặt hàng" className="cell-name">
                             <input
                               id={`item-name-${item.id}`}
                               type="text"
@@ -1020,21 +1341,22 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                               onKeyDown={(e) =>
                                 handleCellKeyDown(e, "item-name", rowIndex)
                               }
-                              className={`cell-input ${item.isPurchased && item.name.trim()
+                              className={`cell-input ${
+                                item.isPurchased && item.name.trim()
                                   ? "is-purchased-name"
                                   : ""
-                                }`}
+                              }`}
                             />
                           </td>
 
-                          <td data-label="Số lượng">
+                          <td data-label="Số lượng" className="cell-qty">
                             <input
                               id={`item-qty-${item.id}`}
                               type="text"
                               value={item.quantity}
                               enterKeyHint="next"
                               aria-label={`Số lượng cho ${item.name || `mục ${item.sortOrder}`}`}
-                              placeholder="VD: 2 kg, 1 thùng..."
+                              placeholder="VD: 2 kg..."
                               onChange={(e) =>
                                 scheduleItemPatch(item.id, { quantity: e.target.value })
                               }
@@ -1046,7 +1368,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                             />
                           </td>
 
-                          <td data-label="Thành tiền">
+                          <td data-label="Thành tiền" className="cell-amount">
                             <input
                               id={`item-amount-${item.id}`}
                               type="text"
@@ -1086,7 +1408,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                           </td>
 
                           {showBuyerColumn && (
-                            <td data-label="Người mua">
+                            <td data-label="Người mua" className="cell-buyer">
                               <input
                                 id={`item-buyer-${item.id}`}
                                 type="text"
@@ -1131,11 +1453,11 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                           <td className="cell-actions no-print text-center">
                             <button
                               type="button"
-                              onClick={() => void handleDeleteRow(item)}
+                              onClick={() => requestDeleteRow(item)}
                               disabled={deletingIds.has(item.id)}
                               aria-label={`Xóa dòng ${item.sortOrder}${item.name ? `: ${item.name}` : ""}`}
                               title="Xóa dòng này"
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#a4835b] transition hover:bg-red-100 hover:text-red-700 disabled:opacity-40"
+                              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#a4835b] transition hover:bg-red-100 hover:text-red-700 disabled:opacity-40 sm:h-9 sm:w-9"
                             >
                               {deletingIds.has(item.id) ? (
                                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -1179,7 +1501,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                 type="button"
                 onClick={() => void handleAddRow()}
                 disabled={isAddingRow}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-dashed border-[#c99228] bg-[#fffbe6] px-4 py-2 text-sm font-bold text-[#5d3310] transition hover:border-[#2e8b3c] hover:bg-[#e9f9ec] hover:text-[#1f6b2b]"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#c99228] bg-[#fffbe6] px-4 py-2 text-sm font-bold text-[#5d3310] transition hover:border-[#2e8b3c] hover:bg-[#e9f9ec] hover:text-[#1f6b2b] sm:w-auto"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>Thêm dòng mới (#{items.length + 1})</span>
@@ -1220,8 +1542,9 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                           Đã chi: {formatVnd(entry.totalPaid)}
                         </div>
                         <div
-                          className={`mt-1 text-xs font-bold ${diff >= 0 ? "text-[#15803d]" : "text-[#c2410c]"
-                            }`}
+                          className={`mt-1 text-xs font-bold ${
+                            diff >= 0 ? "text-[#15803d]" : "text-[#c2410c]"
+                          }`}
                         >
                           {diff > 0
                             ? `Nhận lại: +${formatVnd(diff)}`
@@ -1255,6 +1578,454 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
         </article>
       </main>
 
+      {/* STICKY MOBILE BOTTOM SUMMARY BAR (Thumb-friendly shopping HUD) */}
+      <aside
+        aria-label="Thanh tổng kết nhanh trên di động"
+        className="mobile-bottom-bar no-print sm:hidden"
+      >
+        <div className="mx-auto flex max-w-[980px] items-center justify-between gap-3">
+          <a
+            href="#tong-tien-mobile"
+            className="min-w-0 flex-1 rounded-lg py-0.5 focus-visible:outline-none"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold text-[#2e6b34]">
+              <span className="rounded-full bg-[#e8f5e9] px-2 py-0.5 text-[11px] font-extrabold text-[#1f6b2b]">
+                {summary.purchasedCount}/{summary.namedCount} món
+              </span>
+              <span className="truncate text-[#784b22]">
+                Chia {trip.memberCount}: {formatVnd(summary.perPersonAmount)}
+              </span>
+            </div>
+            <div className="font-display mt-0.5 truncate text-lg font-extrabold text-[#b91c1c] tabular-nums">
+              Tổng: {formatVnd(summary.totalAmount)}
+            </div>
+          </a>
+
+          <button
+            type="button"
+            onClick={handleJumpToBlank}
+            aria-label="Thêm hoặc điền món mới"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border-2 border-[#1f6b2b] bg-[#2e8b3c] px-4 py-2 text-sm font-extrabold text-white shadow-sm active:scale-95"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Thêm</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* NATIVE <dialog> — MOBILE QUICK-EDIT BOTTOM SHEET (Type 1) */}
+      <dialog
+        ref={quickEditDialogRef}
+        closedby="any"
+        aria-labelledby="quick-edit-title"
+        onClose={(e) => {
+          e.currentTarget.returnValue = "";
+          setQuickEditDraft(null);
+        }}
+        className="picnic-dialog picnic-bottom-sheet"
+      >
+        {quickEditDraft && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveQuickEdit(false);
+            }}
+            className="p-4 sm:p-5"
+          >
+            {/* Header: Item # + Purchased Toggle + Close */}
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h1
+                  id="quick-edit-title"
+                  className="font-display text-lg font-extrabold text-[#4c260a]"
+                >
+                  Mục #{quickEditDraft.sortOrder}
+                </h1>
+                <button
+                  type="button"
+                  aria-pressed={quickEditDraft.isPurchased}
+                  onClick={() =>
+                    setQuickEditDraft((prev) =>
+                      prev ? { ...prev, isPurchased: !prev.isPurchased } : prev
+                    )
+                  }
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border-2 px-3 py-1 text-xs font-extrabold transition ${
+                    quickEditDraft.isPurchased
+                      ? "border-[#1f6b2b] bg-[#2e8b3c] text-white"
+                      : "border-[#d59a24] bg-[#fff8d6] text-[#5d3310]"
+                  }`}
+                >
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{quickEditDraft.isPurchased ? "Đã mua" : "Chưa mua"}</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => quickEditDialogRef.current?.close()}
+                aria-label="Đóng khung nhập nhanh"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[#784b22] hover:bg-[#fff3b0]"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {/* Field 1: Item Name */}
+              <div>
+                <label
+                  htmlFor="quick-edit-name"
+                  className="mb-1 block text-xs font-bold text-[#784b22]"
+                >
+                  Tên mặt hàng
+                </label>
+                <input
+                  id="quick-edit-name"
+                  type="text"
+                  value={quickEditDraft.name}
+                  placeholder="Nhập tên món cần mua..."
+                  onChange={(e) =>
+                    setQuickEditDraft((prev) =>
+                      prev ? { ...prev, name: e.target.value } : prev
+                    )
+                  }
+                  className="min-h-[46px] w-full rounded-xl border-2 border-[#e5bd5a] bg-white px-3.5 py-2 text-base font-bold text-[#4c260a] focus:border-[#2e8b3c] focus:outline-none"
+                />
+              </div>
+
+              {/* Field 2: Quantity + Quick unit chips */}
+              <div>
+                <label
+                  htmlFor="quick-edit-qty"
+                  className="mb-1 block text-xs font-bold text-[#784b22]"
+                >
+                  Số lượng
+                </label>
+                <input
+                  id="quick-edit-qty"
+                  type="text"
+                  value={quickEditDraft.quantity}
+                  placeholder="VD: 2 kg, 1 thùng, 3 gói..."
+                  onChange={(e) =>
+                    setQuickEditDraft((prev) =>
+                      prev ? { ...prev, quantity: e.target.value } : prev
+                    )
+                  }
+                  className="min-h-[46px] w-full rounded-xl border-2 border-[#e5bd5a] bg-white px-3.5 py-2 text-base font-semibold text-[#4c260a] focus:border-[#2e8b3c] focus:outline-none"
+                />
+                <div className="no-scrollbar mt-1.5 flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5">
+                  {QUICK_QTY_CHIPS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() =>
+                        setQuickEditDraft((prev) =>
+                          prev ? { ...prev, quantity: chip } : prev
+                        )
+                      }
+                      className="min-h-[34px] shrink-0 rounded-lg border border-[#e5bd5a] bg-[#fff9d6] px-2.5 py-1 text-xs font-bold text-[#5d3310] active:bg-[#ffe548]"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Field 3: Amount + live VND preview + quick-add chips */}
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="quick-edit-amount"
+                    className="text-xs font-bold text-[#784b22]"
+                  >
+                    Thành tiền (VNĐ)
+                  </label>
+                  <span className="font-display text-sm font-extrabold text-[#b91c1c] tabular-nums">
+                    {quickEditPreviewAmount > 0
+                      ? `= ${formatVnd(quickEditPreviewAmount)}`
+                      : "0 đ"}
+                  </span>
+                </div>
+                <input
+                  id="quick-edit-amount"
+                  type="text"
+                  inputMode="numeric"
+                  value={quickEditDraft.amountText}
+                  placeholder="Nhập số tiền (VD: 150000 hoặc 150k)"
+                  onChange={(e) =>
+                    setQuickEditDraft((prev) =>
+                      prev ? { ...prev, amountText: e.target.value } : prev
+                    )
+                  }
+                  className="min-h-[46px] w-full rounded-xl border-2 border-[#e5bd5a] bg-white px-3.5 py-2 text-base font-extrabold text-[#b91c1c] tabular-nums focus:border-[#2e8b3c] focus:outline-none"
+                />
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {[20000, 50000, 100000, 200000].map((delta) => (
+                    <button
+                      key={delta}
+                      type="button"
+                      onClick={() =>
+                        setQuickEditDraft((prev) => {
+                          if (!prev) return prev;
+                          const nextVal = parseVndInput(prev.amountText) + delta;
+                          return { ...prev, amountText: String(nextVal) };
+                        })
+                      }
+                      className="min-h-[34px] rounded-lg border border-[#f4b93a] bg-[#fffbe6] px-2.5 py-1 text-xs font-extrabold text-[#9a5508] active:bg-[#ffeb85]"
+                    >
+                      +{delta / 1000}k
+                    </button>
+                  ))}
+                  {quickEditPreviewAmount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQuickEditDraft((prev) =>
+                          prev ? { ...prev, amountText: "" } : prev
+                        )
+                      }
+                      className="min-h-[34px] rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700"
+                    >
+                      Xóa giá
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Field 4: Optional Buyer + existing buyer chips */}
+              <div>
+                <label
+                  htmlFor="quick-edit-buyer"
+                  className="mb-1 block text-xs font-bold text-[#784b22]"
+                >
+                  Người mua (tùy chọn — để chia tiền Campuchia)
+                </label>
+                <input
+                  id="quick-edit-buyer"
+                  type="text"
+                  list="picnic-buyers-list"
+                  value={quickEditDraft.buyer}
+                  placeholder="VD: Minh, Lan..."
+                  onChange={(e) =>
+                    setQuickEditDraft((prev) =>
+                      prev ? { ...prev, buyer: e.target.value } : prev
+                    )
+                  }
+                  className="min-h-[44px] w-full rounded-xl border-2 border-[#e5bd5a] bg-white px-3.5 py-2 text-base font-semibold text-[#4c260a] focus:border-[#2e8b3c] focus:outline-none"
+                />
+                {knownBuyers.length > 0 && (
+                  <div className="no-scrollbar mt-1.5 flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5">
+                    {knownBuyers.map((buyer) => (
+                      <button
+                        key={buyer}
+                        type="button"
+                        onClick={() =>
+                          setQuickEditDraft((prev) =>
+                            prev ? { ...prev, buyer } : prev
+                          )
+                        }
+                        className="min-h-[34px] shrink-0 rounded-lg border border-[#90caf9] bg-[#e3f2fd] px-2.5 py-1 text-xs font-bold text-[#0d47a1]"
+                      >
+                        {buyer}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Footer actions */}
+            <div className="mt-4 flex items-center gap-2 border-t border-[#e5bd5a]/60 pt-3.5">
+              <button
+                type="button"
+                aria-label="Xóa mục này"
+                onClick={() => {
+                  const target = items.find((i) => i.id === quickEditDraft.id);
+                  quickEditDialogRef.current?.close();
+                  setQuickEditDraft(null);
+                  if (target) {
+                    requestDeleteRow(target);
+                  }
+                }}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-xl border-2 border-red-200 bg-red-50 px-3 text-red-700 hover:bg-red-100"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="submit"
+                className="min-h-[44px] flex-1 rounded-xl border-2 border-[#d59a24] bg-[#fff4b3] px-3 py-2 text-sm font-extrabold text-[#4c260a]"
+              >
+                Lưu &amp; Đóng
+              </button>
+
+              {quickEditHasNext && (
+                <button
+                  type="button"
+                  onClick={() => saveQuickEdit(true)}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-xl border-2 border-[#1f6b2b] bg-[#2e8b3c] px-3 py-2 text-sm font-extrabold text-white"
+                >
+                  <span>Lưu &amp; Tiếp</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+      </dialog>
+
+      {/* NATIVE <dialog> — MOBILE TOOLS ACTION SHEET */}
+      <dialog
+        ref={mobileToolsDialogRef}
+        closedby="any"
+        aria-labelledby="mobile-tools-title"
+        onClose={(e) => {
+          e.currentTarget.returnValue = "";
+        }}
+        className="picnic-dialog"
+      >
+        <div className="p-5">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h1
+              id="mobile-tools-title"
+              className="font-display text-xl font-extrabold text-[#4c260a]"
+            >
+              Tiện ích danh sách
+            </h1>
+            <button
+              type="button"
+              onClick={() => mobileToolsDialogRef.current?.close()}
+              aria-label="Đóng menu tiện ích"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[#784b22] hover:bg-[#fff3b0]"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                mobileToolsDialogRef.current?.close();
+                void handleAddRow();
+              }}
+              disabled={isAddingRow}
+              className="inline-flex min-h-[46px] w-full items-center gap-3 rounded-xl border-2 border-[#d59a24] bg-[#fff4b3] px-4 py-2.5 text-left text-sm font-bold text-[#4c260a]"
+            >
+              <Plus className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span>Thêm dòng mới (#{items.length + 1})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowBuyerColumn((v) => !v);
+                mobileToolsDialogRef.current?.close();
+              }}
+              className={`inline-flex min-h-[46px] w-full items-center gap-3 rounded-xl border-2 px-4 py-2.5 text-left text-sm font-bold ${
+                showBuyerColumn
+                  ? "border-[#1565c0] bg-[#e3f2fd] text-[#0d47a1]"
+                  : "border-[#d8c39e] bg-white text-[#5d3310]"
+              }`}
+            >
+              <Users className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span>
+                {showBuyerColumn ? "Ẩn cột Người mua" : "Bật phân công Người mua"}
+              </span>
+            </button>
+
+            <a
+              href="/api/picnic/export"
+              download="danh-sach-picnic-16-12.csv"
+              onClick={() => mobileToolsDialogRef.current?.close()}
+              className="inline-flex min-h-[46px] w-full items-center gap-3 rounded-xl border-2 border-[#16a34a] bg-[#dcfce7] px-4 py-2.5 text-left text-sm font-bold text-[#166534]"
+            >
+              <Download className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span>Tải bảng Excel (.csv)</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                mobileToolsDialogRef.current?.close();
+                setTimeout(() => window.print(), 120);
+              }}
+              className="inline-flex min-h-[46px] w-full items-center gap-3 rounded-xl border-2 border-[#d59a24] bg-white px-4 py-2.5 text-left text-sm font-bold text-[#5d3310]"
+            >
+              <Printer className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span>In / Xuất file PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                mobileToolsDialogRef.current?.close();
+                requestAnimationFrame(() => resetDialogRef.current?.showModal());
+              }}
+              className="inline-flex min-h-[46px] w-full items-center gap-3 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-2.5 text-left text-sm font-bold text-red-700"
+            >
+              <RotateCcw className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span>Khôi phục danh sách gốc PDF</span>
+            </button>
+          </div>
+        </div>
+      </dialog>
+
+      {/* NATIVE <dialog> — CONFIRM DELETE NON-EMPTY ITEM */}
+      <dialog
+        ref={deleteDialogRef}
+        closedby="any"
+        aria-labelledby="delete-dialog-title"
+        onClose={(e) => {
+          e.currentTarget.returnValue = "";
+          setPendingDeleteItem(null);
+        }}
+        className="picnic-dialog"
+      >
+        <div className="p-5">
+          <div className="mb-2 flex items-center gap-2.5 text-red-700">
+            <Trash2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <h1 id="delete-dialog-title" className="font-display text-xl font-extrabold">
+              Xóa mục #{pendingDeleteItem?.sortOrder}?
+            </h1>
+          </div>
+          <p className="text-sm leading-relaxed text-[#5d3310]">
+            Bạn có chắc muốn xóa{" "}
+            <strong>
+              {pendingDeleteItem?.name.trim() || `dòng #${pendingDeleteItem?.sortOrder}`}
+            </strong>
+            {pendingDeleteItem && pendingDeleteItem.amount > 0
+              ? ` (${formatVnd(pendingDeleteItem.amount)})`
+              : ""}{" "}
+            khỏi danh sách picnic không?
+          </p>
+
+          <form method="dialog" className="mt-5 flex flex-wrap justify-end gap-2">
+            <button
+              type="submit"
+              value="cancel"
+              autoFocus
+              className="min-h-[44px] rounded-xl border-2 border-[#d59a24] bg-white px-4 py-2 text-sm font-bold text-[#4c260a] hover:bg-[#fff6c2]"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={!pendingDeleteItem || deletingIds.has(pendingDeleteItem.id)}
+              onClick={() => {
+                if (pendingDeleteItem) {
+                  void executeDeleteRow(pendingDeleteItem);
+                }
+              }}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-red-700 bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              <span>Xóa mục này</span>
+            </button>
+          </form>
+        </div>
+      </dialog>
+
       {/* NATIVE <dialog> — ZALO SHARE PREVIEW */}
       <dialog
         ref={shareDialogRef}
@@ -1277,7 +2048,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
               type="button"
               onClick={() => shareDialogRef.current?.close()}
               aria-label="Đóng hộp thoại chia sẻ"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#784b22] hover:bg-[#fff3b0]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[#784b22] hover:bg-[#fff3b0]"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
@@ -1289,7 +2060,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
 
           <textarea
             readOnly
-            rows={12}
+            rows={11}
             value={zaloSummaryText}
             aria-label="Nội dung tóm tắt danh sách picnic để gửi Zalo"
             className="w-full rounded-xl border-2 border-[#e5bd5a] bg-white p-3 font-mono text-xs leading-relaxed text-[#3b210b]"
@@ -1299,7 +2070,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
             <button
               type="button"
               onClick={() => shareDialogRef.current?.close()}
-              className="min-h-[42px] rounded-xl border-2 border-[#d59a24] bg-white px-4 py-2 text-sm font-bold text-[#5d3310] hover:bg-[#fff6c2]"
+              className="min-h-[44px] rounded-xl border-2 border-[#d59a24] bg-white px-4 py-2 text-sm font-bold text-[#5d3310] hover:bg-[#fff6c2]"
             >
               Đóng
             </button>
@@ -1307,7 +2078,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
               type="button"
               autoFocus
               onClick={() => void handleCopyZalo()}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-[#1f6b2b] bg-[#2e8b3c] px-4 py-2 text-sm font-bold text-white hover:bg-[#23722f]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-[#1f6b2b] bg-[#2e8b3c] px-4 py-2 text-sm font-bold text-white hover:bg-[#23722f]"
             >
               <Copy className="h-4 w-4" aria-hidden="true" />
               <span>Sao chép toàn bộ</span>
@@ -1344,7 +2115,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
               type="submit"
               value="cancel"
               autoFocus
-              className="min-h-[42px] rounded-xl border-2 border-[#d59a24] bg-white px-4 py-2 text-sm font-bold text-[#4c260a] hover:bg-[#fff6c2]"
+              className="min-h-[44px] rounded-xl border-2 border-[#d59a24] bg-white px-4 py-2 text-sm font-bold text-[#4c260a] hover:bg-[#fff6c2]"
             >
               Hủy, giữ nguyên
             </button>
@@ -1352,7 +2123,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
               type="button"
               disabled={isResetting}
               onClick={() => void handleConfirmReset()}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 border-red-700 bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-red-700 bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60"
             >
               {isResetting ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -1382,7 +2153,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
             type="button"
             onClick={hideToast}
             aria-label="Đóng thông báo"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-black/5"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -1395,4 +2166,3 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
     </div>
   );
 }
-

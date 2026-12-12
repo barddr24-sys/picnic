@@ -1,4 +1,4 @@
-const CACHE_VERSION = "picnic-pwa-v2";
+const CACHE_VERSION = "picnic-pwa-v4";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
