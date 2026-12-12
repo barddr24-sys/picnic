@@ -58,6 +58,23 @@ export function formatVndPlain(amount: number): string {
 }
 
 /**
+ * Formats VND input with live thousand separators (e.g. "70000" -> "70.000")
+ * while keeping shorthand inputs like "150k" or "1.5tr" editable without interference.
+ */
+export function formatLiveVndInput(raw: string): string {
+  if (!raw) return "";
+  // Keep shorthand text (e.g. "150k", "1.5tr") untouched until blur/save
+  if (/[a-zA-ZÀ-ỹ]/.test(raw)) {
+    return raw;
+  }
+  const digitsOnly = raw.replace(/[^\d]/g, "");
+  if (!digitsOnly) return "";
+  const parsed = Math.min(Number.parseInt(digitsOnly, 10), 1_000_000_000);
+  if (!Number.isFinite(parsed) || parsed <= 0) return "";
+  return parsed.toLocaleString("vi-VN");
+}
+
+/**
  * Parses flexible Vietnamese currency input into an integer VND amount.
  * Examples:
  *  "150000" -> 150000

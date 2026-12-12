@@ -1,4 +1,4 @@
-const CACHE_VERSION = "picnic-pwa-v4";
+const CACHE_VERSION = "picnic-pwa-v5";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -7,9 +7,9 @@ const PRECACHE_URLS = [
   "/images/hero-header.jpg",
   "/images/banner-vui.jpg",
   "/images/footer-meadow.jpg",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-  "/icons/apple-touch-icon.png",
+  "/icons/icon-192.png?v=2",
+  "/icons/icon-512.png?v=2",
+  "/icons/apple-touch-icon.png?v=2",
 ];
 
 self.addEventListener("install", (event) => {

@@ -16,19 +16,19 @@ export default function manifest(): MetadataRoute.Manifest {
     categories: ["lifestyle", "productivity", "shopping"],
     icons: [
       {
-        src: "/icons/icon-192.png",
+        src: "/icons/icon-192.png?v=2",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/icons/icon-512.png",
+        src: "/icons/icon-512.png?v=2",
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/icons/icon-maskable-512.png",
+        src: "/icons/icon-maskable-512.png?v=2",
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",
@@ -40,14 +40,14 @@ export default function manifest(): MetadataRoute.Manifest {
         short_name: "Chưa mua",
         description: "Xem nhanh các mặt hàng chưa mua trong chuyến picnic",
         url: "/?filter=unpurchased",
-        icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+        icons: [{ src: "/icons/icon-192.png?v=2", sizes: "192x192", type: "image/png" }],
       },
       {
         name: "Tổng tiền",
         short_name: "Tổng tiền",
         description: "Xem tổng chi phí và chia tiền đầu người",
         url: "/#tong-tien",
-        icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+        icons: [{ src: "/icons/icon-192.png?v=2", sizes: "192x192", type: "image/png" }],
       },
     ],
   };

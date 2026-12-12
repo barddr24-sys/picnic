@@ -26,6 +26,7 @@ import {
 import {
   buildZaloSummaryText,
   computePicnicSummary,
+  formatLiveVndInput,
   formatVnd,
   formatVndPlain,
   parseVndInput,
@@ -1384,13 +1385,37 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                                 }));
                               }}
                               onChange={(e) => {
-                                const raw = e.target.value;
+                                const inputEl = e.target;
+                                const raw = inputEl.value;
+                                const cursor = inputEl.selectionStart ?? raw.length;
+                                const digitsBeforeCursor = raw
+                                  .slice(0, cursor)
+                                  .replace(/[^\d]/g, "").length;
+                                const formatted = formatLiveVndInput(raw);
                                 setEditingAmountMap((prev) => ({
                                   ...prev,
-                                  [item.id]: raw,
+                                  [item.id]: formatted,
                                 }));
-                                const parsed = parseVndInput(raw);
+                                const parsed = parseVndInput(formatted);
                                 scheduleItemPatch(item.id, { amount: parsed });
+
+                                if (formatted !== raw && !/[a-zA-ZÀ-ỹ]/.test(formatted)) {
+                                  requestAnimationFrame(() => {
+                                    let seen = 0;
+                                    let nextPos = formatted.length;
+                                    for (let i = 0; i < formatted.length; i += 1) {
+                                      if (/\d/.test(formatted[i])) {
+                                        seen += 1;
+                                        if (seen === digitsBeforeCursor) {
+                                          nextPos = i + 1;
+                                          break;
+                                        }
+                                      }
+                                    }
+                                    if (digitsBeforeCursor === 0) nextPos = 0;
+                                    inputEl.setSelectionRange(nextPos, nextPos);
+                                  });
+                                }
                               }}
                               onBlur={() => {
                                 setEditingAmountMap((prev) => {
@@ -1751,12 +1776,37 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                   type="text"
                   inputMode="numeric"
                   value={quickEditDraft.amountText}
-                  placeholder="Nhập số tiền (VD: 150000 hoặc 150k)"
-                  onChange={(e) =>
+                  placeholder="VD: 150.000 hoặc 150k"
+                  onChange={(e) => {
+                    const inputEl = e.target;
+                    const raw = inputEl.value;
+                    const cursor = inputEl.selectionStart ?? raw.length;
+                    const digitsBeforeCursor = raw
+                      .slice(0, cursor)
+                      .replace(/[^\d]/g, "").length;
+                    const formatted = formatLiveVndInput(raw);
                     setQuickEditDraft((prev) =>
-                      prev ? { ...prev, amountText: e.target.value } : prev
-                    )
-                  }
+                      prev ? { ...prev, amountText: formatted } : prev
+                    );
+
+                    if (formatted !== raw && !/[a-zA-ZÀ-ỹ]/.test(formatted)) {
+                      requestAnimationFrame(() => {
+                        let seen = 0;
+                        let nextPos = formatted.length;
+                        for (let i = 0; i < formatted.length; i += 1) {
+                          if (/\d/.test(formatted[i])) {
+                            seen += 1;
+                            if (seen === digitsBeforeCursor) {
+                              nextPos = i + 1;
+                              break;
+                            }
+                          }
+                        }
+                        if (digitsBeforeCursor === 0) nextPos = 0;
+                        inputEl.setSelectionRange(nextPos, nextPos);
+                      });
+                    }
+                  }}
                   className="min-h-[46px] w-full rounded-xl border-2 border-[#e5bd5a] bg-white px-3.5 py-2 text-base font-extrabold text-[#b91c1c] tabular-nums focus:border-[#2e8b3c] focus:outline-none"
                 />
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -1768,7 +1818,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                         setQuickEditDraft((prev) => {
                           if (!prev) return prev;
                           const nextVal = parseVndInput(prev.amountText) + delta;
-                          return { ...prev, amountText: String(nextVal) };
+                          return { ...prev, amountText: formatVndPlain(nextVal) };
                         })
                       }
                       className="min-h-[34px] rounded-lg border border-[#f4b93a] bg-[#fffbe6] px-2.5 py-1 text-xs font-extrabold text-[#9a5508] active:bg-[#ffeb85]"
