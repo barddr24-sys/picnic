@@ -39,7 +39,7 @@ export async function PATCH(
       );
     }
 
-    const updated = updateItem(id, parsed.data);
+    const updated = await updateItem(id, parsed.data);
     if (!updated) {
       return NextResponse.json(
         { error: "NOT_FOUND", message: "Không tìm thấy mặt hàng này." },
@@ -49,11 +49,11 @@ export async function PATCH(
 
     return NextResponse.json(updated, { status: 200 });
   } catch (error) {
-    console.error("[PATCH /api/picnic/items/[id]] SQLite error:", error);
+    console.error("[PATCH /api/picnic/items/[id]] MongoDB error:", error);
     return NextResponse.json(
       {
         error: "PERSISTENCE_FAILED",
-        message: "Không thể lưu thay đổi mặt hàng vào SQLite.",
+        message: "Không thể lưu thay đổi mặt hàng vào MongoDB.",
       },
       { status: 500 }
     );
@@ -74,7 +74,7 @@ export async function DELETE(
       );
     }
 
-    const state = deleteItem(id);
+    const state = await deleteItem(id);
     if (!state) {
       return NextResponse.json(
         { error: "NOT_FOUND", message: "Không tìm thấy mặt hàng để xóa." },
@@ -84,14 +84,13 @@ export async function DELETE(
 
     return NextResponse.json(state, { status: 200 });
   } catch (error) {
-    console.error("[DELETE /api/picnic/items/[id]] SQLite error:", error);
+    console.error("[DELETE /api/picnic/items/[id]] MongoDB error:", error);
     return NextResponse.json(
       {
         error: "PERSISTENCE_FAILED",
-        message: "Không thể xóa mặt hàng trong SQLite.",
+        message: "Không thể xóa mặt hàng trong MongoDB.",
       },
       { status: 500 }
     );
   }
 }
-

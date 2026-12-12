@@ -6,17 +6,16 @@ export const dynamic = "force-dynamic";
 
 export async function POST() {
   try {
-    const state = resetPicnicToPdfDefault();
+    const state = await resetPicnicToPdfDefault();
     return NextResponse.json(state, { status: 200 });
   } catch (error) {
-    console.error("[POST /api/picnic/reset] SQLite error:", error);
+    console.error("[POST /api/picnic/reset] MongoDB error:", error);
     return NextResponse.json(
       {
         error: "PERSISTENCE_FAILED",
-        message: "Không thể khôi phục danh sách gốc trong SQLite.",
+        message: "Không thể khôi phục danh sách gốc trong MongoDB.",
       },
       { status: 500 }
     );
   }
 }
-

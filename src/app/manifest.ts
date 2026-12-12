@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Đại Hội Thoát Ly Công Việc — Picnic 16/12",
     short_name: "Picnic 16/12",
     description:
-      "Danh sách tiếp tế lương thực cho chuyến Picnic 16/12 — quản lý món ăn, số lượng, thành tiền, chia tiền đầu người và lưu tự động bằng SQLite.",
+      "Danh sách tiếp tế lương thực cho chuyến Picnic 16/12 — quản lý món ăn, số lượng, thành tiền, chia tiền đầu người và lưu tự động bằng MongoDB.",
     start_url: "/",
     scope: "/",
     display: "standalone",

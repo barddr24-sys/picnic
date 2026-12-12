@@ -1,4 +1,4 @@
-const CACHE_VERSION = "picnic-pwa-v1";
+const CACHE_VERSION = "picnic-pwa-v2";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -54,7 +54,7 @@ self.addEventListener("fetch", (event) => {
             JSON.stringify({
               error: "OFFLINE",
               message:
-                "Đang mất kết nối mạng. Vui lòng kết nối lại để lưu thay đổi vào SQLite.",
+                "Đang mất kết nối mạng. Vui lòng kết nối lại để lưu thay đổi vào MongoDB.",
             }),
             {
               status: 503,

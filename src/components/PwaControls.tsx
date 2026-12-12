@@ -43,13 +43,13 @@ export function PwaControls({ onOnlineReconnect, onNotify }: PwaControlsProps) {
 
     const handleOnline = () => {
       setIsOffline(false);
-      onNotify?.("Đã có mạng trở lại — đang đồng bộ dữ liệu từ SQLite.");
+      onNotify?.("Đã có mạng trở lại — đang đồng bộ dữ liệu từ MongoDB.");
       onOnlineReconnect?.();
     };
     const handleOffline = () => {
       setIsOffline(true);
       onNotify?.(
-        "Đang mất kết nối mạng. Cần kết nối lại để lưu thay đổi vào SQLite.",
+        "Đang mất kết nối mạng. Cần kết nối lại để lưu thay đổi vào MongoDB.",
         "error"
       );
     };

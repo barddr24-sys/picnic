@@ -245,7 +245,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
       setSyncStatus("saving");
       const res = await fetch("/api/picnic", { cache: "no-store" });
       if (!res.ok) {
-        throw new Error("Không thể tải dữ liệu từ SQLite.");
+        throw new Error("Không thể tải dữ liệu từ MongoDB.");
       }
       const data: PicnicStateResponse = await res.json();
       setTrip(data.trip);
@@ -260,7 +260,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
     } catch (err) {
       setSyncStatus("error");
       setSyncError(
-        err instanceof Error ? err.message : "Lỗi kết nối cơ sở dữ liệu SQLite."
+        err instanceof Error ? err.message : "Lỗi kết nối cơ sở dữ liệu MongoDB."
       );
     }
   }, []);
@@ -290,7 +290,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
 
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.message || "Không thể lưu thay đổi vào SQLite.");
+        throw new Error(body.message || "Không thể lưu thay đổi vào MongoDB.");
       }
 
       const data: { item: PicnicItem; state: PicnicStateResponse } = await res.json();
@@ -313,7 +313,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
     } catch (err) {
       activeSavesCountRef.current = Math.max(0, activeSavesCountRef.current - 1);
       const msg =
-        err instanceof Error ? err.message : "Lỗi lưu dữ liệu vào SQLite.";
+        err instanceof Error ? err.message : "Lỗi lưu dữ liệu vào MongoDB.";
       setSyncStatus("error");
       setSyncError(msg);
       showToast(msg, "error");
@@ -406,7 +406,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
         }),
       });
       if (!res.ok) {
-        throw new Error("Không thể thêm dòng mới vào SQLite.");
+        throw new Error("Không thể thêm dòng mới vào MongoDB.");
       }
       const data: { item: PicnicItem; state: PicnicStateResponse } = await res.json();
       setTrip(data.state.trip);
@@ -414,7 +414,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
       setFilterMode("all");
       setSearchQuery("");
       setSyncStatus("saved");
-      showToast(`Đã thêm dòng mới #${data.item.sortOrder} vào SQLite.`);
+      showToast(`Đã thêm dòng mới #${data.item.sortOrder} vào MongoDB.`);
 
       requestAnimationFrame(() => {
         const input = document.getElementById(`item-name-${data.item.id}`);
@@ -446,7 +446,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
           method: "DELETE",
         });
         if (!res.ok) {
-          throw new Error("Không thể xóa dòng này trong SQLite.");
+          throw new Error("Không thể xóa dòng này trong MongoDB.");
         }
         const data: PicnicStateResponse = await res.json();
         setTrip(data.trip);
@@ -614,7 +614,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
                   type="button"
                   onClick={() => void reloadFromServer()}
                   className="inline-flex items-center gap-1 rounded-full border border-[#d59a24]/60 bg-white px-2.5 py-1 text-xs font-bold text-[#5d3310] transition hover:bg-[#fff3b0]"
-                  title="Tải lại dữ liệu mới nhất từ SQLite"
+                  title="Tải lại dữ liệu mới nhất từ MongoDB"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Đồng bộ</span>
@@ -923,7 +923,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
               <kbd className="rounded border border-[#d59a24]/60 bg-[#fff7cc] px-1.5 py-0.5 font-bold text-[#4c260a]">
                 Enter
               </kbd>{" "}
-              để xuống dòng tiếp theo. Mọi thay đổi tự động lưu vào SQLite.
+              để xuống dòng tiếp theo. Mọi thay đổi tự động lưu vào MongoDB.
             </p>
 
             {/* Buyer autocomplete suggestions */}
@@ -1334,7 +1334,7 @@ export function PicnicBoard({ initialState }: PicnicBoardProps) {
             </h1>
           </div>
           <p className="text-sm leading-relaxed text-[#5d3310]">
-            Thao tác này sẽ đưa cơ sở dữ liệu SQLite về đúng <strong>40 dòng gốc</strong>{" "}
+            Thao tác này sẽ đưa cơ sở dữ liệu MongoDB về đúng <strong>40 dòng gốc</strong>{" "}
             trong file <strong>File_picnic.pdf</strong> (28 món có sẵn + 12 dòng trống) và
             xóa các thông tin số lượng, thành tiền, trạng thái đã mua hiện tại.
           </p>

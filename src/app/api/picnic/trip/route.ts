@@ -21,17 +21,16 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const state = updateTrip(parsed.data);
+    const state = await updateTrip(parsed.data);
     return NextResponse.json(state, { status: 200 });
   } catch (error) {
-    console.error("[PATCH /api/picnic/trip] SQLite error:", error);
+    console.error("[PATCH /api/picnic/trip] MongoDB error:", error);
     return NextResponse.json(
       {
         error: "PERSISTENCE_FAILED",
-        message: "Không thể cập nhật thông tin chuyến đi vào SQLite.",
+        message: "Không thể cập nhật thông tin chuyến đi vào MongoDB.",
       },
       { status: 500 }
     );
   }
 }
-

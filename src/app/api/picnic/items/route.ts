@@ -21,17 +21,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = createItem(parsed.data);
+    const result = await createItem(parsed.data);
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
-    console.error("[POST /api/picnic/items] SQLite error:", error);
+    console.error("[POST /api/picnic/items] MongoDB error:", error);
     return NextResponse.json(
       {
         error: "PERSISTENCE_FAILED",
-        message: "Không thể thêm mặt hàng mới vào SQLite.",
+        message: "Không thể thêm mặt hàng mới vào MongoDB.",
       },
       { status: 500 }
     );
   }
 }
-

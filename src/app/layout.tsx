@@ -19,7 +19,7 @@ const baloo2 = Baloo_2({
 export const metadata: Metadata = {
   title: "Đại Hội Thoát Ly Công Việc — Danh Sách Tiếp Tế Picnic 16/12",
   description:
-    "Bản điện tử PWA danh sách tiếp tế lương thực cho chuyến Picnic 16/12. Quản lý món ăn, số lượng, thành tiền, chia tiền đầu người và lưu trữ tự động bằng SQLite.",
+    "Bản điện tử PWA danh sách tiếp tế lương thực cho chuyến Picnic 16/12. Quản lý món ăn, số lượng, thành tiền, chia tiền đầu người và lưu trữ tự động bằng MongoDB.",
   applicationName: "Picnic 16/12",
   manifest: "/manifest.webmanifest",
   appleWebApp: {

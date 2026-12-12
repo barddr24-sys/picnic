@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const csv = exportPicnicCsv();
+    const csv = await exportPicnicCsv();
     return new Response(csv, {
       status: 200,
       headers: {
@@ -15,11 +15,11 @@ export async function GET() {
       },
     });
   } catch (error) {
-    console.error("[GET /api/picnic/export] SQLite error:", error);
+    console.error("[GET /api/picnic/export] MongoDB error:", error);
     return new Response(
       JSON.stringify({
         error: "EXPORT_FAILED",
-        message: "Không thể xuất file CSV từ SQLite.",
+        message: "Không thể xuất file CSV từ MongoDB.",
       }),
       {
         status: 500,
@@ -28,4 +28,3 @@ export async function GET() {
     );
   }
 }
-
