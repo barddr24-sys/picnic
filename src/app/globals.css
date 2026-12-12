@@ -1,0 +1,562 @@
+@import "tailwindcss";
+
+:root {
+  --picnic-sky-top: #8ad8ff;
+  --picnic-sky-mid: #dff5ff;
+  --picnic-grass-light: #e7f9c9;
+  --picnic-grass-bottom: #b9ee8b;
+
+  --sheet-bg: #fffdf3;
+  --sheet-border: #d59a24;
+  --table-header-bg: #fff16a;
+  --table-header-bg-end: #ffe548;
+  --table-grid: #c99228;
+  --table-row-hover: #fff8c9;
+  --table-row-purchased: #e9f9ec;
+  --table-row-purchased-hover: #dcf5e1;
+
+  --ink-brown: #4c260a;
+  --ink-brown-soft: #784b22;
+  --ink-muted: #8a6c4b;
+  --accent-green: #2e8b3c;
+  --accent-green-dark: #1f6b2b;
+  --accent-red: #d93829;
+  --accent-amber: #d97706;
+  --focus-ring: #1f6b2b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  font-family: var(--font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink-brown);
+  background:
+    radial-gradient(circle at 12% 8%, rgba(255, 255, 255, 0.72) 0%, transparent 28%),
+    radial-gradient(circle at 88% 12%, rgba(255, 255, 255, 0.65) 0%, transparent 25%),
+    linear-gradient(
+      180deg,
+      var(--picnic-sky-top) 0%,
+      var(--picnic-sky-mid) 18%,
+      var(--picnic-grass-light) 58%,
+      var(--picnic-grass-bottom) 100%
+    );
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-display), var(--font-body), sans-serif;
+}
+
+/* Visually hidden utility (accessible to screen readers) */
+.visually-hidden {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+/* Focus visibility */
+:where(button, input, a, select, textarea, [tabindex="0"]):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Main picnic sheet */
+.picnic-sheet {
+  background: var(--sheet-bg);
+  border: 4px solid var(--sheet-border);
+  border-radius: 26px;
+  box-shadow:
+    0 24px 54px -16px rgba(76, 38, 10, 0.28),
+    0 0 0 6px rgba(255, 249, 196, 0.72);
+  overflow: hidden;
+}
+
+/* Responsive table wrapper with container queries (Modern Web Guidance) */
+.picnic-table-region {
+  container-type: inline-size;
+  overflow-x: auto;
+  border: 2.5px solid var(--table-grid);
+  border-radius: 16px;
+  background: var(--sheet-bg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.picnic-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  --col-name: "Tên mặt hàng";
+  --col-qty: "Số lượng";
+  --col-amount: "Thành tiền";
+  --col-buyer: "Người mua";
+  --col-done: "Đã mua";
+}
+
+.picnic-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.picnic-table thead th {
+  background: linear-gradient(180deg, var(--table-header-bg) 0%, var(--table-header-bg-end) 100%);
+  color: var(--ink-brown);
+  font-family: var(--font-display), var(--font-body), sans-serif;
+  font-weight: 800;
+  font-size: 1.05rem;
+  letter-spacing: 0.01em;
+  padding: 0.7rem 0.65rem;
+  border-bottom: 2.5px solid var(--table-grid);
+  border-right: 1.5px solid var(--table-grid);
+  text-align: center;
+  vertical-align: middle;
+}
+
+.picnic-table thead th:last-child {
+  border-right: none;
+}
+
+.picnic-table tbody tr {
+  background: var(--sheet-bg);
+  transition: background-color 140ms ease;
+}
+
+.picnic-table tbody tr:hover {
+  background: var(--table-row-hover);
+}
+
+.picnic-table tbody tr.is-purchased {
+  background: var(--table-row-purchased);
+}
+
+.picnic-table tbody tr.is-purchased:hover {
+  background: var(--table-row-purchased-hover);
+}
+
+.picnic-table tbody tr.is-blank-row {
+  background: #fffef8;
+}
+
+.picnic-table tbody td,
+.picnic-table tbody th.cell-stt {
+  border-bottom: 1.25px solid rgba(201, 146, 40, 0.55);
+  border-right: 1.25px solid rgba(201, 146, 40, 0.55);
+  padding: 0.25rem 0.4rem;
+  vertical-align: middle;
+}
+
+.picnic-table tbody td:last-child {
+  border-right: none;
+}
+
+.picnic-table tbody th.cell-stt {
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: var(--ink-brown);
+  text-align: center;
+  user-select: none;
+}
+
+/* Inline editable table inputs — font-size >= 16px prevents iOS zoom */
+.cell-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.35rem 0.5rem;
+  font: inherit;
+  font-size: max(1rem, 1em);
+  font-weight: 600;
+  color: var(--ink-brown);
+  background: transparent;
+  border: 1.5px solid transparent;
+  border-radius: 8px;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.cell-input::placeholder {
+  color: #bfa686;
+  font-weight: 400;
+}
+
+.cell-input:hover {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(201, 146, 40, 0.35);
+}
+
+.cell-input:focus {
+  background: #ffffff;
+  border-color: var(--accent-green);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(46, 139, 60, 0.18);
+}
+
+.cell-input.is-purchased-name {
+  text-decoration: line-through;
+  text-decoration-color: rgba(31, 107, 43, 0.55);
+  color: #2c5e34;
+}
+
+.cell-input-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile checkbox matching PDF square box */
+.picnic-check-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.picnic-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  border: 2.25px solid #2f2318;
+  border-radius: 6px;
+  background: #ffffff;
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.picnic-checkbox:hover {
+  border-color: var(--accent-green);
+  transform: scale(1.06);
+}
+
+.picnic-checkbox:checked {
+  background: var(--accent-green);
+  border-color: var(--accent-green-dark);
+}
+
+.picnic-checkbox:checked::after {
+  content: "";
+  width: 12px;
+  height: 7px;
+  border-left: 2.75px solid #ffffff;
+  border-bottom: 2.75px solid #ffffff;
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+
+/* Iconic Tổng tiền footer matching PDF Page 2 */
+.picnic-table tfoot td {
+  background: linear-gradient(180deg, #fffbe2 0%, #fff4bf 100%);
+  border-top: 2.5px solid var(--table-grid);
+  padding: 0.95rem 1rem;
+  vertical-align: middle;
+}
+
+.picnic-table tfoot td.total-label-cell {
+  border-right: 2px solid var(--table-grid);
+  text-align: center;
+  font-family: var(--font-display), var(--font-body), sans-serif;
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: #5b2808;
+  letter-spacing: 0.01em;
+}
+
+.picnic-table tfoot td.total-value-cell {
+  text-align: right;
+  font-family: var(--font-display), var(--font-body), sans-serif;
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: #b91c1c;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native progress bar styling */
+.picnic-progress {
+  width: 100%;
+  height: 12px;
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #e5e7eb;
+}
+
+.picnic-progress::-webkit-progress-bar {
+  background: #e6ead8;
+  border-radius: 999px;
+}
+
+.picnic-progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #43a047 0%, #7cb342 100%);
+  border-radius: 999px;
+  transition: width 240ms ease;
+}
+
+.picnic-progress::-moz-progress-bar {
+  background: linear-gradient(90deg, #43a047 0%, #7cb342 100%);
+  border-radius: 999px;
+}
+
+/* Responsive stacked card layout on narrow containers (< 640px) */
+@container (width < 640px) {
+  .picnic-table,
+  .picnic-table thead,
+  .picnic-table tbody,
+  .picnic-table tfoot,
+  .picnic-table tr,
+  .picnic-table th,
+  .picnic-table td {
+    display: block;
+    width: 100% !important;
+  }
+
+  .picnic-table thead {
+    display: none;
+  }
+
+  .picnic-table tbody {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.65rem;
+    background: #fef9db;
+  }
+
+  .picnic-table tbody tr {
+    border: 2px solid rgba(201, 146, 40, 0.75);
+    border-radius: 14px;
+    padding: 0.55rem 0.65rem 0.65rem;
+    box-shadow: 0 3px 10px -4px rgba(76, 38, 10, 0.14);
+    position: relative;
+  }
+
+  .picnic-table tbody th.cell-stt {
+    border: none;
+    text-align: left;
+    padding: 0 0 0.35rem;
+    font-size: 0.85rem;
+    color: var(--ink-brown-soft);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .picnic-table tbody th.cell-stt::before {
+    content: "Mục số #";
+    font-weight: 700;
+  }
+
+  .picnic-table tbody td {
+    border: none;
+    padding: 0.25rem 0;
+  }
+
+  .picnic-table tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--ink-brown-soft);
+    margin-bottom: 0.15rem;
+  }
+
+  .picnic-table tbody td.cell-purchased {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 0.35rem;
+    padding-top: 0.45rem;
+    border-top: 1px dashed rgba(201, 146, 40, 0.5);
+  }
+
+  .picnic-table tbody td.cell-purchased::before {
+    margin-bottom: 0;
+    font-size: 0.9rem;
+  }
+
+  .picnic-table tbody td.cell-actions {
+    position: absolute;
+    top: 0.35rem;
+    right: 0.45rem;
+    width: auto !important;
+    padding: 0;
+  }
+
+  .cell-input {
+    background: rgba(255, 255, 255, 0.85);
+    border-color: rgba(201, 146, 40, 0.4);
+  }
+
+  .cell-input-amount {
+    text-align: left;
+  }
+
+  .picnic-table tfoot tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.85rem 1rem;
+    background: linear-gradient(180deg, #fffbe2 0%, #fff4bf 100%);
+    border-top: 2.5px solid var(--table-grid);
+  }
+
+  .picnic-table tfoot td {
+    border: none !important;
+    background: transparent !important;
+    padding: 0.1rem 0 !important;
+    text-align: center !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .cell-input {
+    min-height: 46px;
+  }
+}
+
+/* Native <dialog> modal styling + scroll containment (Modern Web Guidance) */
+dialog.picnic-dialog {
+  margin: auto;
+  width: min(92vw, 480px);
+  max-height: 88dvh;
+  padding: 0;
+  border: 3px solid var(--sheet-border);
+  border-radius: 20px;
+  background: var(--sheet-bg);
+  color: var(--ink-brown);
+  box-shadow: 0 28px 60px -12px rgba(76, 38, 10, 0.42);
+  overflow: auto;
+}
+
+dialog.picnic-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.picnic-dialog::backdrop {
+  background: rgba(45, 24, 6, 0.52);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Popover toast notification (Modern Web Guidance) */
+.picnic-toast[popover] {
+  position: fixed;
+  inset: auto 1rem 1rem auto;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  max-width: min(92vw, 380px);
+  border: 2px solid var(--accent-green);
+  border-radius: 14px;
+  background: #ffffff;
+  color: var(--ink-brown);
+  box-shadow: 0 14px 32px -8px rgba(76, 38, 10, 0.28);
+  font-size: 0.92rem;
+  font-weight: 600;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 180ms ease, transform 180ms ease, overlay 180ms ease allow-discrete, display 180ms ease allow-discrete;
+  transition-behavior: allow-discrete;
+}
+
+.picnic-toast[popover]:is(:popover-open, .\:popover-open) {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.picnic-toast[popover].is-error {
+  border-color: var(--accent-red);
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+@starting-style {
+  .picnic-toast[popover]:is(:popover-open, .\:popover-open) {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .picnic-toast[popover],
+  .picnic-checkbox,
+  .picnic-progress::-webkit-progress-value {
+    transition: none !important;
+  }
+}
+
+/* Clean A4 print stylesheet */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .picnic-sheet {
+    border: 2.5px solid var(--sheet-border);
+    box-shadow: none;
+    border-radius: 12px;
+  }
+
+  .picnic-table-region {
+    overflow: visible !important;
+    border-radius: 10px;
+  }
+
+  .picnic-table thead {
+    position: static;
+  }
+
+  .picnic-table tbody td,
+  .picnic-table tbody th.cell-stt {
+    padding: 0.14rem 0.35rem;
+  }
+
+  .cell-input {
+    min-height: 26px;
+    padding: 0.1rem 0.25rem;
+    font-size: 0.88rem !important;
+  }
+
+  .picnic-check-wrap {
+    min-width: 24px;
+    min-height: 24px;
+  }
+
+  .picnic-checkbox {
+    width: 17px;
+    height: 17px;
+  }
+}
+
